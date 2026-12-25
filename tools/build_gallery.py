@@ -45,7 +45,7 @@ fill(root / "index.html", "\n".join(
     for i, p in enumerate(pieces)))
 fill(root / "README.md", "\n".join(
     f'### [{p["title"]}]({SITE}/{p["folder"]}/?g)\n\n{p["line"]} {p["try"]}\n\n'
-    f'<a href="{SITE}/{p["folder"]}/?g">{picture(p["folder"], p["alt"])}</a>\n' for p in pieces))
+    f'<p><a href="{SITE}/{p["folder"]}/?g">\n{picture(p["folder"], p["alt"])}\n</a></p>\n' for p in pieces))
 
 for theme in ("night", "dawn"):
     clips = [[f.convert("RGB") for f in ImageSequence.Iterator(Image.open(shots / f"{p['folder']}-{theme}.webp"))] for p in pieces[:REEL]]

@@ -9,34 +9,40 @@ Live scenes drawn only in text characters. Every piece runs in the browser and r
 
 A face routed as a circuit board: the traces draw themselves, light runs through the copper and the eyes follow you. Click for a surge. On a keyboard, press N to route the face again.
 
-<a href="https://milo0209.github.io/ascii-art/copper-ghost/?g"><picture>
+<p><a href="https://milo0209.github.io/ascii-art/copper-ghost/?g">
+<picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/copper-ghost-dawn-still.webp">
   <source media="(prefers-reduced-motion: reduce)" srcset="previews/copper-ghost-night-still.webp">
   <source media="(prefers-color-scheme: light)" srcset="previews/copper-ghost-dawn.webp">
   <img src="previews/copper-ghost-night.webp" alt="A calm face drawn as copper traces on a circuit board, with light pulses running through it">
-</picture></a>
+</picture>
+</a></p>
 
 ### [Far Window](https://milo0209.github.io/ascii-art/far-window/?g)
 
 Pictures seen through text: a lighthouse in a storm, a snow range and a moon over a canyon, each opening through a round portal. Click for the next picture, or drop in your own. It stays on your device.
 
-<a href="https://milo0209.github.io/ascii-art/far-window/?g"><picture>
+<p><a href="https://milo0209.github.io/ascii-art/far-window/?g">
+<picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/far-window-dawn-still.webp">
   <source media="(prefers-reduced-motion: reduce)" srcset="previews/far-window-night-still.webp">
   <source media="(prefers-color-scheme: light)" srcset="previews/far-window-dawn.webp">
   <img src="previews/far-window-night.webp" alt="A lighthouse in a storm, drawn in thousands of coloured letters, with its beam sweeping over the sea">
-</picture></a>
+</picture>
+</a></p>
 
 ### [Ember Hollow](https://milo0209.github.io/ascii-art/ember-hollow/?g)
 
 A winter night at a campfire, simulated live: fire, wind, smoke, snow and fog, all of it letters. Move the pointer to steer the wind. Click to stoke the fire.
 
-<a href="https://milo0209.github.io/ascii-art/ember-hollow/?g"><picture>
+<p><a href="https://milo0209.github.io/ascii-art/ember-hollow/?g">
+<picture>
   <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/ember-hollow-dawn-still.webp">
   <source media="(prefers-reduced-motion: reduce)" srcset="previews/ember-hollow-night-still.webp">
   <source media="(prefers-color-scheme: light)" srcset="previews/ember-hollow-dawn.webp">
   <img src="previews/ember-hollow-night.webp" alt="A campfire in a snowy clearing with pine trees, a cabin and a moon, drawn in text characters">
-</picture></a>
+</picture>
+</a></p>
 
 <!-- </pieces> -->
 
