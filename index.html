@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASCII Art – live scenes made of text</title>
+<meta name="description" content="A gallery of live, interactive scenes drawn entirely in text characters. Every piece runs in the browser.">
+<meta property="og:title" content="ASCII Art – live scenes made of text">
+<meta property="og:description" content="Every piece is drawn only in text characters and runs live in the browser.">
+<meta property="og:image" content="https://milo0209.github.io/ascii-art/previews/og.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230c0b1d'/><text x='16' y='24' font-family='monospace' font-weight='700' font-size='24' text-anchor='middle' fill='%23ff8a4c'>@</text></svg>">
+<style>
+  :root { color-scheme: light dark;
+    --bg: #f8f4fb; --bg2: #efe4f2; --border: #dccfe8; --title: #b9430f; --num: #96570a; --text: #46416b; --muted: #6d6789; --card: #fffbff; --b1: #ffb68f; --b2: #e9b3d6; }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg: #0c0b1d; --bg2: #150f2c; --border: #2a2348; --title: #ff8a4c; --num: #ffc46b; --text: #c3c8ee; --muted: #9292bd; --card: #110f26; --b1: #6b2b1c; --b2: #4b1c46; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: linear-gradient(var(--bg), var(--bg2)) fixed; color: var(--text); font: 16px/1.55 'Segoe UI', 'Helvetica Neue', Arial, sans-serif; overflow-x: hidden; }
+  body::before, body::after { content: ''; position: fixed; z-index: -1; width: 70vmax; height: 70vmax; border-radius: 50%; opacity: .5; animation: drift 24s ease-in-out infinite alternate; }
+  body::before { left: -20vmax; top: -25vmax; background: radial-gradient(closest-side, var(--b1), transparent); }
+  body::after { right: -25vmax; bottom: -30vmax; background: radial-gradient(closest-side, var(--b2), transparent); animation-duration: 31s; }
+  @keyframes drift { to { transform: translate(9vmax, 6vmax) scale(1.12); } }
+  header, main, footer { width: min(1180px, 100% - 32px); margin-inline: auto; }
+  h1 { margin: 0; }
+  #fire { display: block; width: 100%; height: clamp(230px, 46vh, 400px); touch-action: pan-y; cursor: crosshair; }
+  .intro { max-width: 40rem; margin: 0 auto 44px; text-align: center; font-size: 18px; text-wrap: balance; }
+  main { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+  article { position: relative; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 16px; background: var(--card); transition: border-color .25s, box-shadow .25s, transform .25s; }
+  article:first-child, article:last-child:nth-child(even) { grid-column: 1 / -1; }
+  article:hover, article:focus-within { border-color: var(--title); box-shadow: 0 14px 44px -18px var(--title); transform: translateY(-3px); }
+  .shot { overflow: hidden; }
+  .shot img { display: block; width: 100%; height: auto; aspect-ratio: 990 / 420; object-fit: cover; transition: transform .7s cubic-bezier(.2, .8, .2, 1); }
+  article:hover .shot img { transform: scale(1.025); }
+  .body { display: flex; flex-direction: column; flex: 1; padding: 18px 22px 20px; }
+  h2 { margin: 0 0 4px; font: 700 21px/1.3 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  h2 a { color: var(--title); text-decoration: none; }
+  h2 a::after { content: ''; position: absolute; inset: 0; }
+  article p { margin: 0 0 8px; }
+  .try { color: var(--muted); font-size: 15px; }
+  .code { position: relative; z-index: 1; align-self: flex-start; margin-top: auto; padding: 6px 0; color: var(--num); font: 600 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  footer { padding: 44px 0 52px; text-align: center; }
+  footer a { color: var(--num); }
+  a:focus-visible { outline: 3px solid var(--num); outline-offset: 3px; border-radius: 4px; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } .intro { font-size: 17px; margin-bottom: 30px; } }
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) { article { animation: rise linear backwards; animation-timeline: view(); animation-range: entry 0% entry 45%; } }
+    @keyframes rise { from { opacity: 0; translate: 0 40px; } }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><canvas id="fire" role="img" aria-label="ASCII Art"></canvas><noscript>ASCII Art</noscript></h1>
+  <p class="intro">Live scenes drawn only in text characters. Pick one: it runs in your browser and reacts to you.</p>
+</header>
+<main>
+<!-- <pieces> written by tools/build_gallery.py from pieces.json -->
+<article>
+<div class="shot"><picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/copper-ghost-dawn-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="previews/copper-ghost-night-still.webp">
+  <source media="(prefers-color-scheme: light)" srcset="previews/copper-ghost-dawn.webp">
+  <img src="previews/copper-ghost-night.webp" width=990 height=420 alt="A calm face drawn as copper traces on a circuit board, with light pulses running through it">
+</picture></div>
+<div class="body"><h2><a href="copper-ghost/?g">Copper Ghost</a></h2>
+<p>A face routed as a circuit board: the traces draw themselves, light runs through the copper and the eyes follow you.</p>
+<p class="try">Click for a surge. On a keyboard, press N to route the face again.</p>
+<a class="code" href="https://github.com/Milo0209/ascii-art/tree/main/copper-ghost" aria-label="Code of Copper Ghost">code</a></div>
+</article>
+<article>
+<div class="shot"><picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/far-window-dawn-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="previews/far-window-night-still.webp">
+  <source media="(prefers-color-scheme: light)" srcset="previews/far-window-dawn.webp">
+  <img src="previews/far-window-night.webp" loading=lazy width=990 height=420 alt="A lighthouse in a storm, drawn in thousands of coloured letters, with its beam sweeping over the sea">
+</picture></div>
+<div class="body"><h2><a href="far-window/?g">Far Window</a></h2>
+<p>Pictures seen through text: a lighthouse in a storm, a snow range and a moon over a canyon, each opening through a round portal.</p>
+<p class="try">Click for the next picture, or drop in your own. It stays on your device.</p>
+<a class="code" href="https://github.com/Milo0209/ascii-art/tree/main/far-window" aria-label="Code of Far Window">code</a></div>
+</article>
+<article>
+<div class="shot"><picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: light)" srcset="previews/ember-hollow-dawn-still.webp">
+  <source media="(prefers-reduced-motion: reduce)" srcset="previews/ember-hollow-night-still.webp">
+  <source media="(prefers-color-scheme: light)" srcset="previews/ember-hollow-dawn.webp">
+  <img src="previews/ember-hollow-night.webp" loading=lazy width=990 height=420 alt="A campfire in a snowy clearing with pine trees, a cabin and a moon, drawn in text characters">
+</picture></div>
+<div class="body"><h2><a href="ember-hollow/?g">Ember Hollow</a></h2>
+<p>A winter night at a campfire, simulated live: fire, wind, smoke, snow and fog, all of it letters.</p>
+<p class="try">Move the pointer to steer the wind. Click to stoke the fire.</p>
+<a class="code" href="https://github.com/Milo0209/ascii-art/tree/main/ember-hollow" aria-label="Code of Ember Hollow">code</a></div>
+</article>
+<!-- </pieces> -->
+</main>
+<footer>Made by <a href="https://github.com/Milo0209">Emilio</a>. The code is <a href="https://github.com/Milo0209/ascii-art">on GitHub</a>.</footer>
+
+<script src="shared/kit.js"></script>
+<script>
+'use strict';
+// The title burns: its letters are cells of text, and the top edges feed a small heat simulation above them.
+const cv = document.getElementById('fire'), g = cv.getContext('2d');
+const light = matchMedia('(prefers-color-scheme: light)'), calm = matchMedia('(prefers-reduced-motion: reduce)');
+let G, cells, cache, mask, sky, heat, sparks = [], mx = -99, my = -99, seen = true, last = 0, tick = 0, t0 = 0, raf = 0;
+const FIRE = { night: [[52, 16, 58], [150, 40, 70], [240, 96, 48], [255, 170, 84], [255, 238, 196]], dawn: [[238, 190, 200], [240, 160, 130], [232, 112, 56], [204, 72, 20], [150, 40, 14]] };
+const INKS = { night: [[255, 138, 76], [255, 205, 120], [236, 110, 168]], dawn: [[196, 66, 14], [160, 88, 8], [178, 52, 112]] };
+const mix = (stops, f) => { f = Math.max(0, Math.min(0.999, f)) * (stops.length - 1); const i = f | 0, a = stops[i], b = stops[i + 1]; return a.map((v, k) => v + (b[k] - v) * (f - i)); };
+const noise = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+
+function resize() {
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1), size = W < 560 ? 7 : 9;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.font = `700 ${size}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`; g.textBaseline = 'top';
+  G = fitGrid(g, W, H, dpr, size); const n = G.cols * G.rows;
+  cells = { CH: new Uint16Array(n), CR: new Float32Array(n), CG: new Float32Array(n), CB: new Float32Array(n), CA: new Float32Array(n) };
+  cache = cellCache(G); heat = new Float32Array(n + G.cols); mask = new Float32Array(n); sky = new Uint8Array(n);
+  // the words, painted big once and averaged per cell
+  const S = 4, c = document.createElement('canvas'), q = c.getContext('2d', { willReadFrequently: true });
+  c.width = G.cols * S; c.height = G.rows * S;
+  const lines = W < 560 ? ['ASCII', 'ART'] : ['ASCII ART'], sx = S / G.cw, sy = S / G.chh;
+  q.scale(sx, sy); q.textAlign = 'center'; q.textBaseline = 'alphabetic';
+  let px = 200; q.font = `900 ${px}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  px *= Math.min(W * 0.9 / Math.max(...lines.map(l => q.measureText(l).width)), H * 0.66 / (lines.length * 150));
+  q.font = `900 ${px}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
+  lines.forEach((l, i) => q.fillText(l, W / 2, H * 0.93 - (lines.length - 1 - i) * px * 0.86));
+  const d = q.getImageData(0, 0, c.width, c.height).data;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) mask[((y / S) | 0) * G.cols + ((x / S) | 0)] += d[(y * c.width + x) * 4 + 3] / 255 / S / S;
+  // sky: no letter above this cell. Only there it burns, so the gaps inside the letters stay readable
+  for (let i = 0; i < n; i++) sky[i] = i < G.cols || (sky[i - G.cols] && mask[i - G.cols] <= 0.45) ? 1 : 0;
+}
+
+function burn() {                         // one step of the fire, 22 times a second
+  const { cols, rows } = G; tick++;
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+    const i = y * cols + x, b = i + cols, wind = Math.sin(tick * 0.031 + y * 0.2) * 0.35;
+    const l = heat[b - (x ? 1 : 0)], m = heat[b], r = heat[b + (x < cols - 1 ? 1 : 0)];
+    let h = (l * (0.25 - wind * 0.2) + m * 0.5 + r * (0.25 + wind * 0.2)) * 0.965 - Math.random() * 0.1;
+    if (!sky[i]) h = 0; else if (mask[i] > 0.45) h = 0.5 + 0.62 * noise(x * 0.5 | 0, tick / 5 | 0);
+    const p = Math.hypot((x - mx) * G.cw, (y - my) * G.chh); if (p < 26) h = Math.max(h, 1.05 - p / 40);
+    heat[i] = Math.max(0, h);
+  }
+  if (Math.random() < 0.35) { const x = Math.random() * cols, y = rows * (0.3 + Math.random() * 0.4); if (heat[(y | 0) * cols + (x | 0)] > 0.2) sparks.push({ x, y, v: 0.25 + Math.random() * 0.35, a: 1 }); }
+  sparks = sparks.filter(s => { s.y -= s.v; s.x += Math.sin(tick * 0.2 + s.v * 40) * 0.3; s.a -= 0.025; return s.a > 0 && s.y > 0; });
+}
+
+function draw(t) {
+  const { cols, rows } = G, { CH, CR, CG, CB, CA } = cells, day = light.matches ? 'dawn' : 'night';
+  const put = (i, ch, c, a) => { CH[i] = ch.charCodeAt(0); CR[i] = c[0]; CG[i] = c[1]; CB[i] = c[2]; CA[i] = a; };
+  for (let i = 0; i < CH.length; i++) {
+    const x = i % cols, y = (i / cols) | 0, m = mask[i], h = heat[i], r = noise(x, y);
+    if (m > 0.12 && t > r * 1.3) {        // a letter
+      const wave = 0.5 + 0.5 * Math.sin(x * 0.09 - t * 1.4 + y * 0.25), near = Math.max(0, 1 - Math.hypot((x - mx) * G.cw, (y - my) * G.chh) / 150);
+      const v = m * (0.72 + 0.24 * wave + 0.35 * near), k = noise(x + (t * 3 + r * 9 | 0), y) < 0.04 ? 1 : 0;
+      put(i, '.:-=+*o%#8@'[Math.min(10, v * 10.5 + k | 0)], mix(INKS[day], x / cols), Math.min(1, 0.45 + v * 0.6));
+    } else if (h > 0.07) put(i, '.,:;~+*%#@'[Math.min(9, h * 9 | 0)], mix(FIRE[day], h), Math.min(1, 0.35 + h));
+    else if (r > 0.975) put(i, r > 0.99 ? '+' : '.', INKS[day][2], 0.22 + 0.2 * Math.sin(t * 1.5 + r * 900));
+    else CH[i] = 32;
+  }
+  for (const s of sparks) { const i = (s.y | 0) * cols + (s.x | 0); if (CH[i] === 32) put(i, s.a > 0.5 ? '*' : '.', FIRE[day][3], s.a); }
+  drawCells(g, G, cells, cache);
+}
+
+function frame(now) {
+  raf = 0; if (!seen || calm.matches) return;
+  if (!t0) t0 = now;
+  if (now - last > 45) { last = now; burn(); draw((now - t0) / 1000); }
+  raf = requestAnimationFrame(frame);
+}
+function start() {
+  if (calm.matches) { mx = my = -99; for (let i = 0; i < 60; i++) burn(); draw(9); }   // one still picture
+  else if (!raf) raf = requestAnimationFrame(frame);
+}
+const move = e => { const b = cv.getBoundingClientRect(); mx = (e.clientX - b.left - G.ox) / G.cw; my = (e.clientY - b.top - G.oy) / G.chh; };
+cv.addEventListener('pointermove', move); cv.addEventListener('pointerdown', move);
+for (const e of ['pointerleave', 'pointercancel']) cv.addEventListener(e, () => { mx = my = -99; });
+new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen) start(); }).observe(cv);
+light.addEventListener('change', start); calm.addEventListener('change', start);
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (Math.abs(cv.width - Math.round(cv.clientWidth * Math.min(2, devicePixelRatio || 1))) > 1 || cv.height !== Math.round(cv.clientHeight * Math.min(2, devicePixelRatio || 1))) { resize(); start(); } }, 120); });
+resize(); start();
+</script>
+</body>
+</html>

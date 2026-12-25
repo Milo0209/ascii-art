@@ -1,0 +1,23 @@
+[
+  {
+    "folder": "copper-ghost",
+    "title": "Copper Ghost",
+    "line": "A face routed as a circuit board: the traces draw themselves, light runs through the copper and the eyes follow you.",
+    "try": "Click for a surge. On a keyboard, press N to route the face again.",
+    "alt": "A calm face drawn as copper traces on a circuit board, with light pulses running through it"
+  },
+  {
+    "folder": "far-window",
+    "title": "Far Window",
+    "line": "Pictures seen through text: a lighthouse in a storm, a snow range and a moon over a canyon, each opening through a round portal.",
+    "try": "Click for the next picture, or drop in your own. It stays on your device.",
+    "alt": "A lighthouse in a storm, drawn in thousands of coloured letters, with its beam sweeping over the sea"
+  },
+  {
+    "folder": "ember-hollow",
+    "title": "Ember Hollow",
+    "line": "A winter night at a campfire, simulated live: fire, wind, smoke, snow and fog, all of it letters.",
+    "try": "Move the pointer to steer the wind. Click to stoke the fire.",
+    "alt": "A campfire in a snowy clearing with pine trees, a cabin and a moon, drawn in text characters"
+  }
+]

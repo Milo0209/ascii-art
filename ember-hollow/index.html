@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ember Hollow</title>
+<meta name="description" content="An animated winter night drawn entirely in coloured text characters: a campfire in a snowy clearing between pine trees, a cabin with smoke, a moon, stars and drifting fog. Move the pointer to steer the wind, click to stoke the fire, and switch between night and dawn. An ASCII art scene, a generative text-mode animation.">
+<style>
+  :root { color-scheme: dark light; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #05060f; }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="Ember Hollow: an animated winter night drawn in text. A campfire burns in a snowy clearing between pine trees, under a moon and stars. Move the pointer to steer the wind, click to stoke the fire, press H for help."></canvas>
+<noscript>Ember Hollow needs JavaScript to draw.</noscript>
+<script>
+'use strict';
+// Ember Hollow: a winter night drawn entirely in text cells.
+// How it works: 22 Hz heat-buffer fire with wind lean,
+// snow puffs from tree tiers, two-octave value-noise fog band, hash starfield with cross glints,
+// shaded sphere moon (dense glyphs inside, thin at the rim), live status bar, two-radius glow.
+
+// <kit> copied from shared/kit.js by tools/sync_kit.py, don't edit here
+// Shared helpers for the ASCII pieces. Edit shared/kit.js, then run tools/sync_kit.py: it copies this
+// text between the <kit> markers of every piece, so each piece stays one self-contained HTML file.
+
+// Cell grid whose pitch is a whole number of device pixels, so one cell can be cleared without touching its
+// neighbours. `g` is the text layer's context, already scaled by dpr, with font and textBaseline set.
+// dx, dy push the glyph into its cell: some letters start a pixel or two left of or above their origin.
+function fitGrid(g, W, H, dpr, lineH) {
+  const adv = g.measureText('M').width * dpr, o = Math.ceil(adv), t = document.createElement('canvas'), q = t.getContext('2d');
+  t.width = o * 3; t.height = o * 6;       // every printable character on one spot: its ink box, in device pixels
+  q.setTransform(dpr, 0, 0, dpr, o, o); q.font = g.font; q.textBaseline = g.textBaseline;
+  for (let c = 33; c < 127; c++) q.fillText(String.fromCharCode(c), 0, 0);
+  const ink = q.getImageData(0, 0, t.width, t.height).data; let x0 = o, x1 = o, y0 = o, y1 = o;
+  for (let y = 0, i = 3; y < t.height; y++) for (let x = 0; x < t.width; x++, i += 4) if (ink[i]) {
+    if (x < x0) x0 = x; if (x >= x1) x1 = x + 1; if (y < y0) y0 = y; if (y >= y1) y1 = y + 1; }
+  const dx = o - x0, dy = o - y0, pw = Math.max(Math.round(adv), x1 - x0), ph = Math.max(Math.round(lineH * dpr), y1 - y0);
+  const cols = Math.floor(W * dpr / pw), rows = Math.floor(H * dpr / ph);
+  return { cols, rows, cw: pw / dpr, chh: ph / dpr, dx: dx / dpr, dy: dy / dpr,
+    ox: Math.round((W * dpr - cols * pw) / 2) / dpr, oy: Math.round((H * dpr - rows * ph) / 2) / dpr };
+}
+
+// Dirty-cell cache: remembers what each cell shows and repaints only cells whose glyph or colour changed.
+// Make a new one whenever the text layer was resized (a resized canvas is blank, and so is a new cache).
+function cellCache(G) {
+  const n = G.cols * G.rows;
+  return { ch: new Uint16Array(n).fill(32), key: new Int32Array(n), list: new Int32Array(n), painted: 0, ink: 0 };
+}
+const GLYPH = [], INK = [];
+// buf: CH (char code), CR CG CB (0-255), CA (alpha). `paint` replaces fillText for glyphs a piece draws itself.
+function drawCells(g, G, buf, cache, paint) {
+  const { CH, CR, CG, CB, CA } = buf, { ch, key, list } = cache, { cols, cw, chh, ox, oy } = G, n = CH.length;
+  let d = 0, ink = 0;
+  for (let i = 0; i < n; i++) {
+    let c = CH[i], k = 0; const a = CA[i];
+    if (c === 32 || a < 0.04) c = 32;
+    else {
+      const r = CR[i] < 0 ? 0 : CR[i] > 255 ? 255 : CR[i], gg = CG[i] < 0 ? 0 : CG[i] > 255 ? 255 : CG[i], b = CB[i] < 0 ? 0 : CB[i] > 255 ? 255 : CB[i];
+      k = ((r >> 3) << 13) | ((gg >> 3) << 8) | ((b >> 3) << 3) | Math.min(7, (a * 8) | 0); ink++;
+    }
+    if (c === ch[i] && k === key[i]) continue;
+    list[d++] = ch[i] === 32 ? i : ~i;   // ~i: the cell shows something that has to be cleared first
+    ch[i] = c; key[i] = k;
+  }
+  const all = d > ink * 0.8;             // almost everything changed: one big clear is cheaper
+  if (all) g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+  let last = -1;
+  for (let j = 0, m = all ? n : d; j < m; j++) {
+    let i = all ? j : list[j];
+    const dirty = i < 0; if (dirty) i = ~i;
+    const x = ox + (i % cols) * cw, y = oy + ((i / cols) | 0) * chh, c = ch[i], k = key[i];
+    if (dirty) g.clearRect(x, y, cw, chh);
+    if (c === 32) continue;
+    if (k !== last) { g.fillStyle = INK[k] || (INK[k] = `rgba(${(k >> 13) << 3},${((k >> 8) & 31) << 3},${((k >> 3) & 31) << 3},${((k & 7) + 1) / 8})`); last = k; }
+    const s = GLYPH[c] || (GLYPH[c] = String.fromCharCode(c));
+    if (paint) paint(g, s, x, y); else g.fillText(s, x + G.dx, y + G.dy);
+  }
+  cache.painted = all ? ink : d; cache.ink = ink;
+}
+
+// Looping keyframe track: loopTrack(period, [[time, value], ...]) returns f(t). Cubic with weighted
+// harmonic-mean tangents (zero where the direction turns), so it never overshoots a key, and the last key
+// runs into the first one without a jump in value or speed.
+function loopTrack(period, keys) {
+  const n = keys.length, T = keys.map(k => k[0]), V = keys.map(k => k[1]);
+  const h = T.map((t, i) => (i + 1 < n ? T[i + 1] : T[0] + period) - t);
+  const s = V.map((v, i) => (V[(i + 1) % n] - v) / h[i]);
+  const m = s.map((r, i) => { const p = (i + n - 1) % n, l = s[p], a = 2 * h[i] + h[p], b = h[i] + 2 * h[p];
+    return l * r > 0 ? (a + b) / (a / l + b / r) : 0; });
+  return t => {
+    t = T[0] + (((t - T[0]) % period) + period) % period;
+    let i = n - 1; while (T[i] > t) i--;
+    const j = (i + 1) % n, u = (t - T[i]) / h[i], u2 = u * u, u3 = u2 * u;
+    return V[i] * (2 * u3 - 3 * u2 + 1) + V[j] * (3 * u2 - 2 * u3) + h[i] * (m[i] * (u3 - 2 * u2 + u) + m[j] * (u3 - u2));
+  };
+}
+
+// Circular portal: the scene on screen is kept as a picture and a round hole with a bright glyph rim grows
+// in it, showing whatever the piece draws from now on. Call open() before the first new frame, step() each
+// frame, rim() while filling the cells and cover() last, on the finished frame.
+function portal(seconds = 1.5) {
+  const old = document.createElement('canvas');
+  let t = 1, x = 0, y = 0, R = 0;
+  const RIM = 5;                          // rim width in rows
+  return {
+    get on() { return t < 1; },
+    open(cv, px, py) { old.width = cv.width; old.height = cv.height; old.getContext('2d').drawImage(cv, 0, 0); x = px; y = py; t = 0; R = 0; },
+    close() { t = 1; },
+    step(dt, W, H, G) {
+      if (t >= 1) return;
+      t = Math.min(1, t + dt / seconds);
+      R = t * t * (3 - 2 * t) * (Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) + RIM * G.chh);
+    },
+    // put(col, row, glyph, f): f is 1 at the edge of the hole and falls to 0 inside it
+    rim(G, put) {
+      if (t >= 1) return;
+      const w = RIM * G.chh;
+      for (let r = 0; r < G.rows; r++) for (let c = 0; c < G.cols; c++) {
+        const f = 1 - (R - Math.hypot(G.ox + (c + 0.5) * G.cw - x, G.oy + (r + 0.5) * G.chh - y)) / w;
+        if (f <= 0 || f > 1.3 || Math.random() > f * 1.2) continue;
+        put(c, r, '.:-=+*%#@'[Math.min(8, (f * 9) | 0)], Math.min(1, f));
+      }
+    },
+    cover(ctx, W, H, G) {
+      if (t >= 1) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H);
+      for (let r = 0; r < G.rows; r++) {  // the hole, row by row, in whole cells
+        const dy = G.oy + (r + 0.5) * G.chh - y, half = R * R - dy * dy; if (half <= 0) continue;
+        const s = Math.sqrt(half);
+        const a = Math.max(0, Math.ceil((x - s - G.ox) / G.cw - 0.5)), b = Math.min(G.cols, Math.floor((x + s - G.ox) / G.cw + 0.5)); if (b <= a) continue;
+        const x0 = a === 0 ? 0 : G.ox + a * G.cw, x1 = b === G.cols ? W : G.ox + b * G.cw;
+        const y0 = r === 0 ? 0 : G.oy + r * G.chh, y1 = r === G.rows - 1 ? H : G.oy + (r + 1) * G.chh;
+        ctx.rect(x0, y0, x1 - x0, y1 - y0);
+      }
+      ctx.clip('evenodd'); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(old, 0, 0, W, H); ctx.restore();
+    }
+  };
+}
+
+// Way back to the gallery, only for visitors who came from there (their link ends in ?g)
+if (new URLSearchParams(location.search).has('g')) {
+  const back = document.createElement('a');
+  back.href = '../'; back.textContent = '\u2190 all pieces';
+  back.style.cssText = 'position:fixed;top:12px;right:14px;z-index:2;padding:9px 14px;border-radius:99px;font:600 13px ui-monospace,Menlo,Consolas,monospace;' +
+    'color:#ffc46b;background:rgba(12,11,29,.72);border:1px solid rgba(255,138,76,.55);text-decoration:none';
+  document.body.append(back);
+}
+// </kit>
+
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const txt = document.createElement('canvas'), tx = txt.getContext('2d');
+const g1 = document.createElement('canvas'), g1x = g1.getContext('2d');
+const g2 = document.createElement('canvas'), g2x = g2.getContext('2d');
+const qLight = matchMedia('(prefers-color-scheme: light)');
+const qRM = matchMedia('(prefers-reduced-motion: reduce)');
+
+const S = { windT: 0, wind: 0, snow: 0.6, fire: 1, glow: true, dawn: qLight.matches, reduced: qRM.matches, help: false };
+qLight.addEventListener('change', e => { if (!document.documentElement.dataset.theme) S.dawn = e.matches; });
+// the host page may set data-theme="light" | "dark" on the root; it wins over the OS setting
+function readTheme() { const v = document.documentElement.dataset.theme; S.dawn = v === 'light' || (v !== 'dark' && qLight.matches); }
+readTheme();
+// ?capture: no rAF loop, frames are stepped from outside (banner recording); ?theme=night|dawn forces a theme
+const QS = new URLSearchParams(location.search), CAPTURE = QS.has('capture');
+if (QS.get('theme')) S.dawn = QS.get('theme') === 'dawn';
+const themeObs = new MutationObserver(readTheme);
+themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+qRM.addEventListener('change', e => { S.reduced = e.matches; });
+
+// ---------- palettes (night <-> dawn, blended by th) ----------
+const NIGHT = {
+  skyTop: [4, 5, 16], skyMid: [14, 13, 44], skyHor: [96, 38, 82], groundBg: [10, 12, 28], groundBg2: [3, 4, 10],
+  star: [220, 230, 255], moon: [240, 236, 212], moonDark: [60, 62, 92], ridge: [58, 62, 110], ridgeSnow: [170, 180, 225],
+  fog: [128, 138, 196], pine: [36, 104, 82], pineSnow: [215, 228, 255], ground: [160, 175, 220], groundFar: [78, 86, 140],
+  flake: [232, 240, 255], cabin: [138, 92, 64], window: [255, 196, 92], smoke: [120, 118, 150], stone: [112, 108, 122],
+  hud: [190, 200, 240], hudDim: [110, 118, 165], accent: [255, 140, 60], vign: [0, 0, 0]
+};
+const DAWN = {
+  skyTop: [150, 172, 226], skyMid: [214, 208, 240], skyHor: [255, 190, 166], groundBg: [236, 238, 248], groundBg2: [208, 214, 236],
+  star: [255, 255, 255], moon: [255, 255, 255], moonDark: [196, 200, 230], ridge: [118, 128, 180], ridgeSnow: [240, 244, 255],
+  fog: [255, 255, 255], pine: [24, 74, 60], pineSnow: [120, 140, 190], ground: [112, 126, 176], groundFar: [150, 160, 205],
+  flake: [96, 110, 160], cabin: [96, 58, 40], window: [235, 140, 40], smoke: [140, 138, 165], stone: [88, 84, 100],
+  hud: [34, 42, 78], hudDim: [96, 104, 150], accent: [230, 100, 30], vign: [110, 120, 170]
+};
+const P = {}; for (const k in NIGHT) P[k] = [0, 0, 0];
+let th = S.dawn ? 1 : 0, shown = S.dawn;
+const door = portal();   // night <-> dawn opens as a round hole from the moon
+function mixPal() {
+  for (const k in NIGHT) { const a = NIGHT[k], b = DAWN[k], p = P[k];
+    p[0] = a[0] + (b[0] - a[0]) * th; p[1] = a[1] + (b[1] - a[1]) * th; p[2] = a[2] + (b[2] - a[2]) * th; }
+}
+const rgba = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+
+// ---------- noise ----------
+function hash(x, y, s) {
+  let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296;
+}
+function vnoise(x, y, s) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  const a = hash(xi, yi, s), b = hash(xi + 1, yi, s), c = hash(xi, yi + 1, s), d = hash(xi + 1, yi + 1, s);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// ---------- grid ----------
+let W, H, G, cells, cache, cols, rows, cw, chh, ox, oy, FONT, CH, CR, CG, CB, CA;
+const tmp = [0, 0, 0];
+
+function put(x, y, c, col, a = 1, k = 1) {
+  x = Math.round(x); y = Math.round(y);
+  if (x < 0 || y < 0 || x >= cols || y >= rows) return;
+  const i = y * cols + x, r = col[0] * k, g = col[1] * k, b = col[2] * k, code = c.charCodeAt(0);
+  if (a >= 1 || CH[i] === 32) { CR[i] = r; CG[i] = g; CB[i] = b; CH[i] = code; CA[i] = Math.min(1, a); }
+  else { CR[i] += (r - CR[i]) * a; CG[i] += (g - CG[i]) * a; CB[i] += (b - CB[i]) * a;
+    CA[i] += (1 - CA[i]) * a; if (a > 0.5) CH[i] = code; }
+}
+function clearCell(x, y) { if (x >= 0 && y >= 0 && x < cols && y < rows) { const i = y * cols + x; CH[i] = 32; CA[i] = 0; } }
+// colour = base * k + accent * L (firelight)
+function lit(col, k, L) { const A = P.accent; tmp[0] = col[0] * k + A[0] * L; tmp[1] = col[1] * k + A[1] * L * 0.8; tmp[2] = col[2] * k + A[2] * L * 0.55; return tmp; }
+
+// ---------- scene state ----------
+let gy, fx, fy, Fw, Fh, heat, disp, ridge, stars, trees, cabin, flakes = [], parts = [], meteor = null;
+let fireI = 0, boost = 0, fireLight = 0, flick = 1, lightR2 = 1;
+
+const CABIN = [
+  '     ##       ',
+  '  ___##_____  ',
+  ' /~~~~~~~~~~\\ ',
+  '/____________\\',
+  ' |[#]  __ [#]|',
+  ' |    |  |   |',
+  ' |____|__|___|'
+];
+
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  if (W < 1 || H < 1) return;
+  for (const c of [cv, txt]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); tx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g1.width = Math.ceil(W / 4); g1.height = Math.ceil(H / 4);
+  g2.width = Math.ceil(W / 10); g2.height = Math.ceil(H / 10);
+  const fs = Math.max(10, Math.min(16, Math.round(W / 150)));
+  FONT = `600 ${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+  tx.font = FONT; tx.textBaseline = 'top';
+  G = fitGrid(tx, W, H, dpr, Math.round(fs * 1.2));
+  ({ cols, rows, cw, chh, ox, oy } = G);
+  if (cols < 1 || rows < 1) return;
+  const n = cols * rows;
+  CH = new Uint16Array(n); CR = new Float32Array(n); CG = new Float32Array(n); CB = new Float32Array(n); CA = new Float32Array(n);
+  cells = { CH, CR, CG, CB, CA }; cache = cellCache(G); door.close();
+  build();
+}
+
+function build() {
+  const R = rng(7);
+  gy = Math.floor(rows * 0.68);
+  fx = Math.floor(cols * 0.58);
+  fy = gy + Math.max(4, Math.floor((rows - gy) * 0.55));
+  Fw = Math.max(18, Math.min(40, Math.floor(cols * 0.17))) & ~1;
+  Fh = Math.max(12, Math.min(30, Math.floor(rows * 0.36)));
+  heat = new Float32Array(Fw * Fh); disp = new Float32Array(Fw * Fh);
+  lightR2 = Math.pow(Math.min(W, H) * 0.42, 2);
+
+  ridge = new Int16Array(cols);
+  for (let x = 0; x < cols; x++)
+    ridge[x] = gy - 1 - Math.round((0.6 * vnoise(x * 0.035, 0, 5) + 0.4 * vnoise(x * 0.11, 0, 6)) * rows * 0.2);
+
+  stars = [];
+  for (let y = 1; y < gy - 3; y++) for (let x = 0; x < cols; x++)
+    if (hash(x, y, 11) > 0.984) stars.push({ x, y, h: hash(x, y, 12), gl: hash(x, y, 13) > 0.86 });
+
+  cabin = { x: Math.floor(cols * 0.16), y: gy + 3 };
+
+  trees = [];
+  for (let x = 1; x < cols; x += 2 + Math.floor(R() * 4))
+    if (R() < 0.8) trees.push({ x, base: gy + 1, h: 3 + Math.floor(R() * 5), L: 0, s: R() * 9 });
+  const nMid = Math.max(4, Math.floor(cols / 14));
+  for (let i = 0; i < nMid; i++) {
+    const x = Math.floor(R() * cols);
+    const h = Math.floor(rows * (0.16 + R() * 0.16)), base = gy + 2 + Math.floor(R() * 4);
+    if (Math.abs(x - fx) < Fw * 0.9 + h * 0.3) continue;
+    if (x > cabin.x - h * 0.4 && x < cabin.x + 15 + h * 0.4) continue;
+    trees.push({ x, base, h, L: 1, s: R() * 9 });
+  }
+  for (const fxp of [0.02, 0.09, 0.92, 0.99])
+    trees.push({ x: Math.floor(cols * fxp), base: rows + 1, h: Math.floor(rows * (0.6 + R() * 0.25)), L: 2, s: R() * 9 });
+  trees.sort((a, b) => a.L - b.L || a.base - b.base);
+
+  parts = []; meteor = null;
+  const nf = Math.floor(S.snow * cols * rows / 26);
+  flakes = [];
+  for (let i = 0; i < nf; i++) flakes.push({ x: Math.random() * cols, y: Math.random() * rows, z: Math.random(), p: Math.random() * 6.28 });
+}
+
+// ---------- fire (heat buffer at a fixed 22 Hz) ----------
+let tSim = 0;
+function stepFire() {
+  tSim += 1 / 22;
+  const c = (Fw - 1) / 2, I = Math.max(0.05, fireI);
+  const bot = (Fh - 1) * Fw;
+  for (let x = 0; x < Fw; x++) {
+    const d = Math.abs(x - c) / (Fw / 2);
+    heat[bot + x] = Math.min(1.5, Math.max(0, 1 - Math.pow(d, 1.8)) * fireI * (0.45 + 1.1 * vnoise(tSim * 4 + x * 0.8, 0, 23)));
+  }
+  const dec = 1.0 / Fh / Math.pow(I, 0.6) * 0.95;
+  const lean = S.wind > 0.35 ? 1 : S.wind < -0.35 ? -1 : 0;
+  const leanP = 0.35 * Math.min(1.6, Math.abs(S.wind));
+  for (let y = 0; y < Fh - 1; y++) for (let x = 0; x < Fw; x++) {
+    const r = Math.random();
+    let sx = x + (r < 0.28 ? -1 : r > 0.72 ? 1 : 0);
+    if (lean && Math.random() < leanP) sx -= lean;
+    sx = sx < 0 ? 0 : sx >= Fw ? Fw - 1 : sx;
+    const v = heat[(y + 1) * Fw + sx] - dec * (0.45 + Math.random()) - 0.09 * Math.pow(Math.abs(x - c) / (Fw / 2), 2);
+    heat[y * Fw + x] = v > 0 ? v : 0;
+  }
+  // sparks and smoke from the hot crown
+  const sp = S.reduced ? 0.25 : 1;
+  if (Math.random() < 0.7 * fireI * sp) spawn(0, fx - Fw / 2 + Fw * (0.3 + Math.random() * 0.4), fy - Fh * (0.45 + Math.random() * 0.3));
+  if (Math.random() < 0.25 * fireI * sp) spawn(1, fx - Fw / 2 + Fw * (0.35 + Math.random() * 0.3), fy - Fh * 0.85);
+}
+const HEAT_STOPS = [[0, [40, 0, 0]], [0.22, [150, 18, 10]], [0.48, [240, 82, 18]], [0.78, [255, 176, 48]], [1.08, [255, 236, 170]], [1.5, [255, 255, 255]]];
+function heatCol(h) {
+  for (let i = 1; i < HEAT_STOPS.length; i++) if (h <= HEAT_STOPS[i][0]) {
+    const [a, ca] = HEAT_STOPS[i - 1], [b, cb] = HEAT_STOPS[i], f = (h - a) / (b - a);
+    tmp[0] = ca[0] + (cb[0] - ca[0]) * f; tmp[1] = ca[1] + (cb[1] - ca[1]) * f; tmp[2] = ca[2] + (cb[2] - ca[2]) * f; return tmp;
+  }
+  tmp[0] = tmp[1] = tmp[2] = 255; return tmp;
+}
+
+// ---------- particles: 0 spark, 1 smoke, 2 snow puff ----------
+function spawn(type, x, y, vx = 0, vy = 0) {
+  if (parts.length > 900) return;
+  const m = type === 0 ? 0.6 + Math.random() : type === 1 ? 3 + Math.random() * 2.5 : 1.2 + Math.random() * 0.9;
+  parts.push({ type, x, y, life: m, max: m,
+    vx: vx || (type === 0 ? (Math.random() - 0.5) * 3 : (Math.random() - 0.5) * 0.8),
+    vy: vy || (type === 0 ? -(4 + Math.random() * 6) : type === 1 ? -(1.4 + Math.random() * 1.4) : 0) });
+}
+function snowPuff() {
+  const cand = trees.filter(t => t.L >= 1); if (!cand.length) return;
+  const t = cand[Math.floor(Math.random() * cand.length)];
+  const body = t.h - Math.max(1, Math.round(t.h * 0.13)), tl = Math.max(2, Math.round(body / 4));
+  const tier = 1 + Math.floor(Math.random() * Math.max(1, Math.floor(body / tl) - 1));
+  const i = Math.min(body - 1, tier * tl), f = i / Math.max(1, body - 1);
+  const hw = t.h * 0.4 * (0.15 + 0.85 * f) * 0.62, side = Math.random() < 0.5 ? -1 : 1;
+  const n = 7 + Math.floor(Math.random() * 8);
+  for (let k = 0; k < n; k++)
+    spawn(2, t.x + side * hw * 0.85 + (Math.random() - 0.5) * 2, t.base - t.h + i + Math.random(),
+      side * (0.5 + Math.random() * 1.8) + S.wind * 2, -Math.random() * 2);
+}
+
+// ---------- drawing ----------
+function lightAt(x, y) {
+  const dx = (x - fx) * cw, dy = (y - (fy - Fh * 0.35)) * chh;
+  return fireLight * Math.exp(-(dx * dx + dy * dy) / lightR2);
+}
+
+function drawSky(tm, m, dtm) {
+  const night = 1 - th;
+  if (night > 0.02) for (const s of stars) {
+    const tw = 0.55 + 0.45 * Math.sin(tm * (0.8 + s.h * 2.5) + s.h * 60);
+    const fade = (1 - s.y / gy) * night, a = fade * (0.35 + 0.65 * tw);
+    if (a < 0.05) continue;
+    put(s.x, s.y, tw > 0.82 ? '*' : s.h > 0.5 ? '.' : "'", P.star, a);
+    if (s.gl && tw > 0.72) {
+      const ga = a * (tw - 0.72) / 0.28;
+      put(s.x, s.y, '+', P.star, a); put(s.x - 1, s.y, '-', P.star, ga * 0.8); put(s.x + 1, s.y, '-', P.star, ga * 0.8);
+      put(s.x, s.y - 1, '|', P.star, ga * 0.5); put(s.x, s.y + 1, '|', P.star, ga * 0.5);
+    }
+  }
+  // shooting star
+  if (!meteor && !S.reduced && night > 0.5 && Math.random() < dtm / 14)
+    meteor = { x: cols * (0.1 + Math.random() * 0.5), y: 1 + Math.random() * gy * 0.25, vx: 30 + Math.random() * 20, vy: 7 + Math.random() * 5, life: 0 };
+  if (meteor) {
+    meteor.life += dtm; const M = meteor, px = M.x + M.vx * M.life, py = M.y + M.vy * M.life;
+    const fade = Math.sin(Math.min(1, M.life / 0.9) * Math.PI) * night;
+    for (let k = 0; k < 10; k++) put(px - M.vx * 0.012 * k, py - M.vy * 0.012 * k, k === 0 ? '*' : k < 4 ? '\\' : '.', P.star, fade * (1 - k / 10));
+    if (M.life > 0.9 || py > gy * 0.8) meteor = null;
+  }
+}
+
+function drawMoon() {
+  const mx = cols * 0.79, my = rows * 0.17, Rp = Math.min(W, H) * 0.075;
+  const rx = Math.ceil(Rp / cw) + 1, ry = Math.ceil(Rp / chh) + 1;
+  const RAMP = " .:-=+*oO#%@";
+  const lx = -0.55, ly = -0.3, lz = 0.78, ln = Math.hypot(lx, ly, lz);
+  for (let y = Math.floor(my - ry); y <= my + ry; y++) for (let x = Math.floor(mx - rx); x <= mx + rx; x++) {
+    const nx = (x - mx) * cw / Rp, ny = (y - my) * chh / Rp, d2 = nx * nx + ny * ny;
+    if (d2 >= 1) continue;
+    const nz = Math.sqrt(1 - d2);
+    const lam = Math.max(0, (nx * lx + ny * ly + nz * lz) / ln);
+    const crater = vnoise(nx * 3.2 + 10, ny * 3.2, 9);
+    const b = Math.max(0, Math.min(1, lam * (0.78 + 0.3 * (crater - 0.5)) * (0.45 + 0.55 * nz) + 0.06));
+    const idx = Math.max(1, Math.min(RAMP.length - 1, Math.round(b * (RAMP.length - 1))));
+    const c = P.moonDark, l = P.moon;
+    tmp[0] = c[0] + (l[0] - c[0]) * b; tmp[1] = c[1] + (l[1] - c[1]) * b; tmp[2] = c[2] + (l[2] - c[2]) * b;
+    put(x, y, RAMP[idx], tmp, 0.55 + 0.45 * b);
+  }
+}
+
+function drawRidge() {
+  for (let x = 0; x < cols; x++) {
+    const top = ridge[x], l = ridge[Math.max(0, x - 1)], r = ridge[Math.min(cols - 1, x + 1)];
+    const c = l > top && r > top ? '^' : l > top ? '/' : r > top ? '\\' : '_';
+    put(x, top, c, P.ridgeSnow, 0.7);
+    for (let y = top + 1; y < gy; y++) {
+      const h = hash(x, y, 51);
+      if (h < 0.45) continue;
+      put(x, y, h > 0.85 ? ':' : '.', P.ridge, 0.45 + 0.25 * (y - top) / Math.max(1, gy - top));
+    }
+  }
+}
+
+function drawPine(t, tm) {
+  const { x, base, h, L, s } = t;
+  const trunk = Math.max(1, Math.round(h * 0.13)), body = h - trunk, top = base - h;
+  const tl = Math.max(2, Math.round(body / (L === 0 ? 2 : 4)));
+  const maxHW = Math.max(1, h * (L === 2 ? 0.3 : 0.4));
+  const sw = L === 0 ? 0.3 : L === 1 ? 1.2 : 2.4;
+  const far = L === 0;
+  for (let i = 0; i < body; i++) {
+    const y = top + i; if (y < 0 || y >= rows) continue;
+    const f = i / Math.max(1, body - 1), k = i % tl;
+    const hw = Math.round(maxHW * (0.15 + 0.85 * f) * (0.62 + 0.38 * (k / Math.max(1, tl - 1))));
+    const off = Math.round((S.wind * sw * 0.9 + Math.sin(tm * 1.1 + s) * 0.35 * sw) * (1 - f) * (1 - f));
+    const cx = x + off;
+    for (let d = -hw; d <= hw; d++) {
+      const X = cx + d, hh = hash(d, i, (s * 1000) | 0), Lt = far ? 0 : lightAt(X, y);
+      let c, col = P.pine, kb = 0.55 + 0.45 * hh, a = 1;
+      if (i === 0) { c = L === 2 ? 'A' : '^'; col = P.pineSnow; kb = 1; }
+      else if (k === 0 && !far) { c = d === -hw ? '/' : d === hw ? '\\' : hh > 0.5 ? '~' : '*'; col = P.pineSnow; kb = 0.75 + 0.25 * hh; }
+      else if (d === -hw) c = k === tl - 1 && hh > 0.5 ? '_' : '/';
+      else if (d === hw) { c = k === tl - 1 && hh > 0.5 ? '_' : '\\'; kb *= 0.8; }
+      else if (hh > 0.93 && !far) { c = '.'; col = P.pineSnow; kb = 0.8; }
+      else { c = 'mA#^'[Math.floor(hh * 4)]; if (d > 0) kb *= 0.78; }
+      if (far) { tmp[0] = col[0] * 0.45 + P.ridge[0] * 0.55; tmp[1] = col[1] * 0.45 + P.ridge[1] * 0.55; tmp[2] = col[2] * 0.45 + P.ridge[2] * 0.55; col = [tmp[0], tmp[1], tmp[2]]; a = 0.75; }
+      put(X, y, c, lit(col, kb, Lt), a);
+    }
+  }
+  const tw = L === 2 ? 3 : 1;
+  for (let j = 0; j < trunk; j++) for (let w = 0; w < tw; w++) {
+    const X = x - (tw >> 1) + w, y = base - trunk + j;
+    put(X, y, '|', lit(P.cabin, 0.8, lightAt(X, y)), far ? 0.6 : 1);
+  }
+}
+
+function drawFog(tm) {
+  const pulse = 0.85 + 0.25 * Math.sin(tm * 0.27);
+  const y0 = Math.max(0, Math.floor(rows * 0.46)), y1 = Math.min(rows - 1, gy + 3);
+  for (let y = y0; y <= y1; y++) {
+    const gv = Math.exp(-Math.pow((y / rows - 0.64) / 0.09, 2)); if (gv < 0.04) continue;
+    for (let x = 0; x < cols; x++) {
+      const n = 0.65 * vnoise(x * 0.06 + tm * 0.35, y * 0.22, 31) + 0.35 * vnoise(x * 0.14 - tm * 0.6, y * 0.4, 32);
+      const f = (n - 0.32) * 1.9 * gv * pulse; if (f < 0.08) continue;
+      put(x, y, f > 0.6 ? '=' : f > 0.4 ? '~' : f > 0.22 ? '-' : '.', P.fog, Math.min(0.8, f));
+    }
+  }
+}
+
+function drawGround() {
+  const span = Math.max(1, rows - gy);
+  for (let y = gy; y < rows; y++) {
+    const d = (y - gy) / span;
+    const cr = P.groundFar[0] + (P.ground[0] - P.groundFar[0]) * d, cg = P.groundFar[1] + (P.ground[1] - P.groundFar[1]) * d, cb = P.groundFar[2] + (P.ground[2] - P.groundFar[2]) * d;
+    const col = [cr, cg, cb];
+    for (let x = 0; x < cols; x++) {
+      const n = vnoise(x * 0.18, y * 0.7, 41), hh = hash(x, y, 42);
+      let c = null;
+      if (y === gy) c = n > 0.5 ? '~' : '-';
+      else if (hh > 0.9 - 0.08 * d) c = ".,'`_"[Math.floor(hash(x, y, 43) * 5)];
+      else if (n > 0.8 && hh > 0.5) c = '_';
+      if (!c) continue;
+      put(x, y, c, lit(col, 0.55 + 0.45 * d, lightAt(x, y) * 1.2), 0.85);
+    }
+  }
+}
+
+function drawCabin(t) {
+  const flickW = 0.82 + 0.18 * vnoise(t * 3, 0, 61);
+  const top = cabin.y - (CABIN.length - 1);
+  for (let r = 0; r < CABIN.length; r++) {
+    const row = CABIN[r], first = row.search(/\S/), last = row.length - 1 - row.split('').reverse().join('').search(/\S/);
+    for (let i = 0; i < row.length; i++) {
+      const c = row[i], X = cabin.x + i, Y = top + r;
+      if (c === ' ') { if (r >= 2 && i > first && i < last) clearCell(X, Y); continue; }
+      const L = lightAt(X, Y);
+      if (c === '~') put(X, Y, c, lit(P.pineSnow, 0.9, L));
+      else if (c === '#' && r < 2) put(X, Y, '|', lit(P.stone, 1, L));
+      else if (c === '#') put(X, Y, '#', P.window, 1, flickW);
+      else put(X, Y, c, lit(P.cabin, 1, L));
+    }
+  }
+}
+
+function drawFire() {
+  const half = Fw >> 1;
+  for (let x = fx - half - 1; x <= fx + half + 1; x++) {
+    const L = lightAt(x, fy + 1);
+    put(x, fy + 1, 'oO0o'[Math.floor(hash(x, 0, 71) * 4)], lit(P.stone, 0.8, L * 1.4));
+  }
+  const bot = (Fh - 1) * Fw;
+  for (let x = -Math.floor(half * 0.75); x <= Math.floor(half * 0.75); x++) {
+    const hx = Math.max(0, Math.min(Fw - 1, x + half)), ember = disp[bot + hx];
+    const c = x === 0 ? 'X' : Math.abs(x) % 3 === 0 ? (x < 0 ? '\\' : '/') : '=';
+    const r = 120 + 135 * Math.min(1, ember * 0.6), g = 64 + 40 * Math.min(1, ember * 0.3), b = 36;
+    tmp[0] = r; tmp[1] = g; tmp[2] = b; put(fx + x, fy, c, tmp);
+  }
+  const RAMP = " .:-=+*%#@";
+  for (let y = 0; y < Fh; y++) for (let x = 0; x < Fw; x++) {
+    const h = disp[y * Fw + x]; if (h < 0.06) continue;
+    const idx = Math.min(RAMP.length - 1, 1 + Math.floor(h / 1.25 * (RAMP.length - 1)));
+    put(fx - half + x, fy - Fh + y, RAMP[idx], heatCol(h), Math.min(1, h * 3));
+  }
+}
+
+function drawParts(dt) {
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life -= dt;
+    if (p.life <= 0) { parts[i] = parts[parts.length - 1]; parts.pop(); continue; }
+    const f = p.life / p.max;
+    if (p.type === 0) { p.vx += (S.wind * 5 - p.vx) * dt * 1.5; p.vy += 1.5 * dt; }
+    else if (p.type === 1) { p.vx += (S.wind * 3.5 - p.vx) * dt * 0.8; }
+    else { p.vy += 9 * dt; p.vx *= 1 - dt * 0.8; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.type === 0) put(p.x, p.y, f > 0.6 ? '*' : f > 0.3 ? "'" : '.', heatCol(0.35 + f * 0.8), Math.min(1, f * 1.6));
+    else if (p.type === 1) put(p.x, p.y, f > 0.7 ? '.' : f > 0.45 ? '~' : f > 0.2 ? '(' : '.', P.smoke, f * 0.55);
+    else { if (p.y >= gy + 1 && p.vy > 0 && Math.random() < 0.1) p.life = 0; put(p.x, p.y, f > 0.5 ? '*' : '.', P.pineSnow, Math.min(1, f * 1.4)); }
+  }
+}
+
+function drawSnow(dt, tm) {
+  const want = Math.floor(S.snow * cols * rows / 26);
+  while (flakes.length < want) flakes.push({ x: Math.random() * cols, y: -1 - Math.random() * rows * 0.3, z: Math.random(), p: Math.random() * 6.28 });
+  if (flakes.length > want) flakes.length = want;
+  const half = Fw >> 1;
+  for (const s of flakes) {
+    s.y += dt * (1.8 + 5 * s.z);
+    s.x += dt * (S.wind * (3 + 6 * s.z) + Math.sin(tm * 0.9 + s.p) * 0.7 * s.z);
+    if (s.x < 0) s.x += cols; else if (s.x >= cols) s.x -= cols;
+    const inFire = s.y > fy - Fh * 0.8 && s.y < fy && Math.abs(s.x - fx) < half;
+    if (s.y > rows || inFire) { s.y = -1; s.x = Math.random() * cols; continue; }
+    const L = lightAt(s.x, s.y);
+    put(s.x, s.y, s.z > 0.8 ? '*' : s.z > 0.5 ? '+' : '.', lit(P.flake, 0.45 + 0.55 * s.z, L * 0.8), 0.45 + 0.55 * s.z);
+  }
+}
+
+function text(x, y, s, col, a = 1, clear = true) {
+  for (let i = 0; i < s.length; i++) { if (clear) clearCell(x + i, y); if (s[i] !== ' ') put(x + i, y, s[i], col, a); }
+}
+
+function drawUI(t, fps) {
+  // title, typed on
+  const T1 = 'E M B E R   H O L L O W', T2 = 'a winter night, drawn in text';
+  const n1 = Math.max(0, Math.floor((t - 0.5) * 26)), n2 = Math.max(0, Math.floor((t - 1.6) * 30));
+  text(3, 2, T1.slice(0, n1), P.accent, 1, false);
+  text(3, 3, T2.slice(0, n2), P.hudDim, 0.9, false);
+  const hintA = Math.max(0, Math.min(1, (t - 3) * 0.8)) * Math.max(0, Math.min(1, (14 - t) * 0.5));
+  if (hintA > 0.02 && !CAPTURE) text(3, 5, 'move the pointer to steer the wind / click to stoke the fire', P.hudDim, hintA * 0.8, false);
+
+  // status bar
+  const w = (S.wind >= 0 ? '+' : '-') + Math.abs(S.wind).toFixed(2);
+  const bar = ` EMBER HOLLOW  |  wind ${w}  |  snow ${S.snow.toFixed(1)}  |  fire ${fireI.toFixed(2)}  |  glow ${S.glow ? 'on' : 'off'}  |  ${S.dawn ? 'dawn' : 'night'}${S.reduced ? '  |  calm' : ''}  |  ${Math.round(fps)} fps  |  [H] help `;
+  const barS = ` wind ${w} | fire ${fireI.toFixed(1)} | ${S.dawn ? 'dawn' : 'night'} | [H] help `;
+  const y = rows - 1;
+  for (let x = 0; x < cols; x++) clearCell(x, y);
+  const barC = ` EMBER HOLLOW  |  wind ${w}  |  snow ${S.snow.toFixed(1)}  |  fire ${fireI.toFixed(2)}  |  ${S.dawn ? 'dawn' : 'night'}  |  drawn in text, live in the browser `;
+  const b = CAPTURE ? barC : bar.length <= cols ? bar : barS;
+  text(Math.max(0, Math.floor((cols - b.length) / 2)), y, b.slice(0, cols), P.hud, 0.85);
+
+  if (S.help) {
+    const L = [
+      'pointer / <- ->   steer the wind',
+      'click / space     stoke the fire',
+      'up / down         fire size',
+      'S                 snowfall',
+      'G                 glow',
+      'T                 night / dawn',
+      'R                 calm motion',
+      'H / esc           close'
+    ];
+    const bw = 40, bh = L.length + 4, bx = Math.floor((cols - bw) / 2), by = Math.floor((rows - bh) / 2);
+    for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
+      const edgeY = yy === 0 || yy === bh - 1, edgeX = xx === 0 || xx === bw - 1;
+      clearCell(bx + xx, by + yy);
+      if (edgeY && edgeX) put(bx + xx, by + yy, '+', P.accent);
+      else if (edgeY) put(bx + xx, by + yy, '-', P.accent, 0.8);
+      else if (edgeX) put(bx + xx, by + yy, '|', P.accent, 0.8);
+    }
+    text(bx + 3, by + 1, 'CONTROLS', P.accent);
+    L.forEach((s, i) => text(bx + 3, by + 3 + i, s, P.hud));
+  }
+}
+
+// ---------- compositing ----------
+function render(fade) {
+  const gf = gy / rows;
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, rgba(P.skyTop)); g.addColorStop(gf * 0.55, rgba(P.skyMid));
+  g.addColorStop(gf, rgba(P.skyHor)); g.addColorStop(Math.min(1, gf + 0.04), rgba(P.groundBg)); g.addColorStop(1, rgba(P.groundBg2));
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // moon halo, cabin window, fire glow
+  const halo = (x, y, r, c, a) => { const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, rgba(c, a)); rg.addColorStop(1, rgba(c, 0)); ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2); };
+  const m = Math.min(W, H);
+  halo(ox + cols * 0.79 * cw, oy + rows * 0.17 * chh, m * 0.3, P.moon, 0.14 * (1 - th) + 0.25 * th);
+  halo(ox + (cabin.x + 4) * cw, oy + (cabin.y - 2) * chh, m * 0.1, P.window, 0.22 * flick);
+  halo(ox + fx * cw, oy + (fy - Fh * 0.35) * chh, m * 0.55, P.accent, 0.3 * fireLight * (1 - 0.5 * th));
+
+  // glyphs
+  drawCells(tx, G, cells, cache);
+
+  // two-radius bloom
+  if (S.glow) {
+    const ga = (1 - 0.75 * th) * fade;
+    g1x.clearRect(0, 0, g1.width, g1.height); g1x.filter = 'blur(1.5px)'; g1x.drawImage(txt, 0, 0, g1.width, g1.height); g1x.filter = 'none';
+    g2x.clearRect(0, 0, g2.width, g2.height); g2x.filter = 'blur(2.5px)'; g2x.drawImage(txt, 0, 0, g2.width, g2.height); g2x.filter = 'none';
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.55 * ga; ctx.drawImage(g1, 0, 0, W, H);
+    ctx.globalAlpha = 0.5 * ga; ctx.drawImage(g2, 0, 0, W, H);
+  }
+  ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fade;
+  ctx.drawImage(txt, 0, 0, W, H);
+
+  // vignette
+  ctx.globalAlpha = 1;
+  const vg = ctx.createRadialGradient(W / 2, H * 0.55, m * 0.35, W / 2, H * 0.55, Math.hypot(W, H) * 0.6);
+  vg.addColorStop(0, rgba(P.vign, 0)); vg.addColorStop(1, rgba(P.vign, 0.55 - 0.3 * th));
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+  door.cover(ctx, W, H, G);
+}
+
+// ---------- loop ----------
+let last = performance.now(), t = 0, tm = 0, acc = 0, fps = 60, puffT = 2, lastPointer = -99;
+function frame(now) {
+  if (!CAPTURE) requestAnimationFrame(frame);
+  const raw = (now - last) / 1000;
+  if (!(cols > 0 && rows > 0) || W < 1 || H < 1) { last = now; return; }
+  const dt = Math.min(0.05, raw); last = now; t += dt;
+  const m = S.reduced ? 0.25 : 1, dtm = dt * m; tm += dtm;
+  fps += (1 / Math.max(raw, 1e-3) - fps) * 0.05;
+
+  if (t - lastPointer > 6) S.windT = (vnoise(tm * 0.12, 0, 99) - 0.5) * 2.2;
+  S.wind += (S.windT - S.wind) * Math.min(1, dt * 2);
+  if (S.dawn !== shown) {
+    shown = S.dawn;
+    if (!S.reduced && t > 1.2) { door.open(cv, ox + cols * 0.79 * cw, oy + rows * 0.17 * chh); th = S.dawn ? 1 : 0; }
+  }
+  door.step(dt, W, H, G);
+  th += ((S.dawn ? 1 : 0) - th) * Math.min(1, dt * 2.5);   // calm motion: a plain crossfade
+  mixPal();
+  const ignite = smooth(0.3, 2.8, t);
+  boost *= Math.exp(-dt * 1.2);
+  fireI += ((S.fire + boost) * ignite - fireI) * Math.min(1, dt * 3);
+  flick = S.reduced ? 1 : 0.86 + 0.14 * vnoise(t * 7, 0, 81);
+  fireLight = Math.min(1.4, fireI) * flick * (1 - 0.45 * th);
+
+  acc += dt * 22 * (S.reduced ? 0.3 : 1);
+  let steps = 0; while (acc >= 1 && steps < 3) { stepFire(); acc--; steps++; } if (acc > 1) acc = 0;
+  const k = Math.min(1, dt * (S.reduced ? 5 : 18));
+  for (let i = 0; i < disp.length; i++) disp[i] += (heat[i] - disp[i]) * k;
+
+  puffT -= dtm * (1 + Math.abs(S.wind));
+  if (puffT <= 0) { puffT = 1.5 + Math.random() * 3; snowPuff(); }
+  if (Math.random() < dtm * 3) spawn(1, cabin.x + 5.5, cabin.y - CABIN.length);
+
+  CH.fill(32); CA.fill(0);
+  drawSky(tm, m, dtm);
+  drawMoon();
+  drawRidge();
+  for (const tr of trees) if (tr.L === 0) drawPine(tr, tm);
+  drawFog(tm);
+  drawGround();
+  for (const tr of trees) if (tr.L === 1 && tr.base <= cabin.y) drawPine(tr, tm);
+  drawCabin(tm);
+  for (const tr of trees) if (tr.L === 1 && tr.base > cabin.y) drawPine(tr, tm);
+  drawFire();
+  drawParts(dtm);
+  for (const tr of trees) if (tr.L === 2) drawPine(tr, tm);
+  drawSnow(dtm, tm);
+  door.rim(G, (x, y, c, f) => put(x, y, c, S.dawn ? P.accent : P.moon, f));
+  drawUI(t, fps);
+  render(Math.min(1, t / 1.2));
+}
+
+// ---------- input ----------
+function stoke() {
+  boost = Math.min(1.2, boost + 0.7);
+  for (let i = 0, n = S.reduced ? 10 : 36; i < n; i++) spawn(0, fx - Fw / 2 + Fw * (0.2 + Math.random() * 0.6), fy - Fh * (0.3 + Math.random() * 0.4),
+    (Math.random() - 0.5) * 8, -(6 + Math.random() * 10));
+}
+cv.addEventListener('pointermove', e => { S.windT = Math.max(-1.3, Math.min(1.3, (e.clientX / W - 0.5) * 2.6)); lastPointer = t; });
+cv.addEventListener('pointerdown', e => { S.windT = Math.max(-1.3, Math.min(1.3, (e.clientX / W - 0.5) * 2.6)); lastPointer = t; stoke(); });
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const key = e.key.toLowerCase();
+  if (e.repeat && !key.startsWith('arrow')) { if (key === ' ') e.preventDefault(); return; }
+  if (key === 'arrowleft' || key === 'arrowright') { S.windT = Math.max(-1.3, Math.min(1.3, S.windT + (key === 'arrowleft' ? -0.2 : 0.2))); lastPointer = t; }
+  else if (key === 'arrowup') S.fire = Math.min(1.5, S.fire + 0.1);
+  else if (key === 'arrowdown') S.fire = Math.max(0.2, S.fire - 0.1);
+  else if (key === ' ') stoke();
+  else if (key === 's') S.snow = [0, 0.3, 0.6, 1][([0, 0.3, 0.6, 1].indexOf(S.snow) + 1) % 4];
+  else if (key === 'g') S.glow = !S.glow;
+  else if (key === 't') S.dawn = !S.dawn;
+  else if (key === 'r') S.reduced = !S.reduced;
+  else if (key === 'h' || (key === 'escape' && S.help)) S.help = !S.help;
+  else return;
+  e.preventDefault();
+});
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 120); });
+
+resize();
+mixPal();
+if (CAPTURE) window.__frame = frame; else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
